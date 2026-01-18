@@ -1,248 +1,401 @@
+-- Create database
+CREATE DATABASE bhawani_collection;
+USE bhawani_collection;
+
+-- Admin table (for login)
+CREATE TABLE admin (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL  -- Hashed password
+);
+
+-- Insert default admin (username: admin, password: admin123)
+INSERT INTO admin (username, password) VALUES ('admin', '$2y$10$examplehashedpassword');  -- Replace with actual bcrypt hash for 'admin123'
+
+-- Products table
+CREATE TABLE products (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    image VARCHAR(255) NOT NULL,  -- Path to image file
+    actual_price DECIMAL(10,2) NOT NULL,
+    discounted_price DECIMAL(10,2) NOT NULL,
+    category ENUM('Men', 'Women', 'Kids', 'New Arrivals') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Bookings table
+CREATE TABLE bookings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    product_id INT NOT NULL,
+    customer_name VARCHAR(255) NOT NULL,
+    mobile VARCHAR(15) NOT NULL,
+    address TEXT NOT NULL,
+    message TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+bhawani_collection/
+├── assets/
+│   ├── css/
+│   │   └── style.css  # Custom styles
+│   ├── js/
+│   │   └── script.js  # Custom JS
+│   └── images/        # Upload product images here
+├── config/
+│   └── db.php         # Database connection
+├── controllers/
+│   ├── AdminController.php
+│   ├── BookingController.php
+│   └── ProductController.php
+├── models/
+│   ├── AdminModel.php
+│   ├── BookingModel.php
+│   └── ProductModel.php
+├── views/
+│   ├── admin/
+│   │   ├── dashboard.php
+│   │   ├── login.php
+│   │   ├── products.php
+│   │   └── bookings.php
+│   ├── about.php
+│   ├── contact.php
+│   ├── home.php
+│   ├── products.php
+│   └── booking.php
+├── .htaccess          # For URL rewriting
+├── index.php          # Home page
+├── about.php
+├── contact.php
+├── products.php
+├── booking.php
+├── admin.php          # Admin router
+└── upload.php         # For image uploads
+<?php
+$host = 'localhost';
+$dbname = 'bhawani_collection';
+$username = 'root';  // Change to your DB credentials
+$password = '';
+
+try {
+    $pdo = new PDO("mysql:host=$host;dbname=$dbname", $username, $password);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch (PDOException $e) {
+    die("Database connection failed: " . $e->getMessage());
+}
+?>
+RewriteEngine On
+RewriteRule ^products$ products.php [L]
+RewriteRule ^about$ about.php [L]
+RewriteRule ^contact$ contact.php [L]
+RewriteRule ^booking/([0-9]+)$ booking.php?product_id=$1 [L]
+RewriteRule ^admin$ admin.php [L]
+<?php
+require_once '../config/db.php';
+
+class ProductModel {
+    private $pdo;
+
+    public function __construct() {
+        global $pdo;
+        $this->pdo = $pdo;
+    }
+
+    public function getAllProducts() {
+        $stmt = $this->pdo->query("SELECT * FROM products ORDER BY created_at DESC");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getProductById($id) {
+        $stmt = $this->pdo->prepare("SELECT * FROM products WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
+    public function addProduct($name, $image, $actualPrice, $discountedPrice, $category) {
+        $stmt = $this->pdo->prepare("INSERT INTO products (name, image, actual_price, discounted_price, category) VALUES (?, ?, ?, ?, ?)");
+        return $stmt->execute([$name, $image, $actualPrice, $discountedPrice, $category]);
+    }
+
+    public function updateProduct($id, $name, $image, $actualPrice, $discountedPrice, $category) {
+        $stmt = $this->pdo->prepare("UPDATE products SET name = ?, image = ?, actual_price = ?, discounted_price = ?, category = ? WHERE id = ?");
+        return $stmt->execute([$name, $image, $actualPrice, $discountedPrice, $category, $id]);
+    }
+
+    public function deleteProduct($id) {
+        $stmt = $this->pdo->prepare("DELETE FROM products WHERE id = ?");
+        return $stmt->execute([$id]);
+    }
+}
+?>
+<?php
+require_once '../config/db.php';
+
+class BookingModel {
+    private $pdo;
+
+    public function __construct() {
+        global $pdo;
+        $this->pdo = $pdo;
+    }
+
+    public function getAllBookings() {
+        $stmt = $this->pdo->query("SELECT b.*, p.name AS product_name, p.image AS product_image FROM bookings b JOIN products p ON b.product_id = p.id ORDER BY b.created_at DESC");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function addBooking($productId, $name, $mobile, $address, $message) {
+        $stmt = $this->pdo->prepare("INSERT INTO bookings (product_id, customer_name, mobile, address, message) VALUES (?, ?, ?, ?, ?)");
+        return $stmt->execute([$productId, $name, $mobile, $address, $message]);
+    }
+}
+?>
+<?php
+require_once '../config/db.php';
+
+class AdminModel {
+    private $pdo;
+
+    public function __construct() {
+        global $pdo;
+        $this->pdo = $pdo;
+    }
+
+    public function authenticate($username, $password) {
+        $stmt = $this->pdo->prepare("SELECT * FROM admin WHERE username = ?");
+        $stmt->execute([$username]);
+        $admin = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($admin && password_verify($password, $admin['password'])) {
+            return $admin;
+        }
+        return false;
+    }
+}
+?>
+<?php
+require_once '../models/ProductModel.php';
+
+class ProductController {
+    private $model;
+
+    public function __construct() {
+        $this->model = new ProductModel();
+    }
+
+    public function index() {
+        return $this->model->getAllProducts();
+    }
+
+    public function show($id) {
+        return $this->model->getProductById($id);
+    }
+
+    public function store($data, $file) {
+        // Handle image upload
+        $imagePath = '../assets/images/' . basename($file['image']['name']);
+        move_uploaded_file($file['image']['tmp_name'], $imagePath);
+        return $this->model->addProduct($data['name'], $imagePath, $data['actual_price'], $data['discounted_price'], $data['category']);
+    }
+
+    public function update($id, $data, $file) {
+        $imagePath = $file ? '../assets/images/' . basename($file['image']['name']) : $data['existing_image'];
+        if ($file) move_uploaded_file($file['image']['tmp_name'], $imagePath);
+        return $this->model->updateProduct($id, $data['name'], $imagePath, $data['actual_price'], $data['discounted_price'], $data['category']);
+    }
+
+    public function destroy($id) {
+        return $this->model->deleteProduct($id);
+    }
+}
+?>
+<?php
+require_once '../models/BookingModel.php';
+
+class BookingController {
+    private $model;
+
+    public function __construct() {
+        $this->model = new BookingModel();
+    }
+
+    public function index() {
+        return $this->model->getAllBookings();
+    }
+
+    public function store($data) {
+        return $this->model->addBooking($data['product_id'], $data['customer_name'], $data['mobile'], $data['address'], $data['message']);
+    }
+}
+?>
+<?php
+require_once '../models/AdminModel.php';
+session_start();
+
+class AdminController {
+    private $model;
+
+    public function __construct() {
+        $this->model = new AdminModel();
+    }
+
+    public function login($username, $password) {
+        $admin = $this->model->authenticate($username, $password);
+        if ($admin) {
+            $_SESSION['admin_id'] = $admin['id'];
+            return true;
+        }
+        return false;
+    }
+
+    public function logout() {
+        session_destroy();
+    }
+
+    public function isLoggedIn() {
+        return isset($_SESSION['admin_id']);
+    }
+}
+?>
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>भवानी कलेक्शन - हर मौके के लिए स्टाइलिश कपड़े</title>
-    <meta name="description" content="भवानी कलेक्शन में पुरुष, महिला और बच्चों के लिए स्टाइलिश कपड़े खरीदें। ऑनलाइन देखें और बुक करें।">
+    <title>Bhawani Collection - Fashion Retail</title>
+    <meta name="description" content="Browse and book clothing from Bhawani Collection in Pune. In-store pickup only.">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-    <!-- नेविगेशन बार -->
     <nav class="navbar navbar-expand-lg navbar-light bg-light">
         <div class="container">
-            <a class="navbar-brand" href="#">भवानी कलेक्शन</a>
+            <a class="navbar-brand" href="#">Bhawani Collection</a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
                 <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="#home">होम</a></li>
-                    <li class="nav-item"><a class="nav-link" href="collections.html">कलेक्शंस</a></li>
-                    <li class="nav-item"><a class="nav-link" href="booking.html">बुकिंग</a></li>
-                    <li class="nav-item"><a class="nav-link" href="about.html">हमारे बारे में</a></li>
-                    <li class="nav-item"><a class="nav-link" href="contact.html">संपर्क</a></li>
+                    <li class="nav-item"><a class="nav-link" href="index.php">Home</a></li>
+                    <li class="nav-item"><a class="nav-link" href="products.php">Collections</a></li>
+                    <li class="nav-item"><a class="nav-link" href="about.php">About Us</a></li>
+                    <li class="nav-item"><a class="nav-link" href="contact.php">Contact</a></li>
                 </ul>
             </div>
         </div>
     </nav>
 
-    <!-- होम सेक्शन -->
-    <section id="home" class="hero text-center py-5">
+    <section class="hero bg-primary text-white text-center py-5">
         <div class="container">
-            <h1>भवानी कलेक्शन</h1>
-            <p class="tagline">हर मौके के लिए स्टाइलिश कपड़े चेंज भि होते हैं जल्दी बुकिंग करो </p>
-            <a href="booking.html" class="btn btn-primary btn-lg">अभी बुक करें</a>
+            <h1>Welcome to Bhawani Collection</h1>
+            <p>Your one-stop fashion destination in Pune</p>
+            <a href="products.php" class="btn btn-light btn-lg">Book Your Order</a>
         </div>
     </section>
 
-    <!-- WhatsApp फ्लोटिंग बटन -->
-    <a href="https://wa.me/919876543210" class="whatsapp-float" target="_blank">
-        <img src="https://img.icons8.com/color/48/whatsapp.png" alt="WhatsApp">
-    </a>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>कलेक्शंस - भवानी कलेक्शन</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-    <!-- नेविगेशन (समान) -->
-    <nav class="navbar navbar-expand-lg navbar-light bg-light">
+    <section class="offers py-5">
         <div class="container">
-            <a class="navbar-brand" href="index.html">भवानी कलेक्शन</a>
-            <!-- नेव लिंक्स -->
-        </div>
-    </nav>
-
-    <div class="container py-5">
-        <h2 class="text-center">हमारी कलेक्शंस</h2>
-        <div class="row">
-            <!-- कैटेगरी: महिला -->
-            <div class="col-md-4">
-                <h3>महिला </h3>
-                <div class="card">
-                    <img src="https://via.placeholder.com/300x200?text=Shirt" class="card-img-top" alt="शर्ट">
-                    <div class="card-body">
-                        <h5>स्टाइलिश शर्ट</h5>
-                        <p>साइज: M, L | रंग: नीला | विवरण: आरामदायक कपड़ा।</p>
-                        <a href="booking.html" class="btn btn-primary">बुकिंग करें</a>
+            <h2>Special Offers</h2>
+            <div id="offerSlider" class="carousel slide" data-bs-ride="carousel">
+                <div class="carousel-inner">
+                    <div class="carousel-item active">
+                        <img src="assets/images/offer1.jpg" class="d-block w-100" alt="Offer 1">
                     </div>
+                    <!-- Add more slides -->
                 </div>
             </div>
-            <!-- समान रूप से महिला और बच्चों के लिए कार्ड जोड़ें -->
         </div>
-    </div>
+    </section>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>बुकिंग - भवानी कलेक्शन</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-    <!-- नेविगेशन -->
-    <nav class="navbar navbar-expand-lg navbar-light bg-light">
+    <section class="featured py-5">
         <div class="container">
-            <a class="navbar-brand" href="index.html">भवानी कलेक्शन</a>
+            <h2>Featured Products</h2>
+            <div class="row">
+                <?php foreach (array_slice($products, 0, 4) as $product): ?>
+                    <div class="col-md-3">
+                        <div class="card">
+                            <img src="<?php echo $product['image']; ?>" class="card-img-top" alt="<?php echo $product['name']; ?>">
+                            <div class="card-body">
+                                <h5><?php echo $product['name']; ?></h5>
+                                <p>₹<?php echo $product['discounted_price']; ?> <del>₹<?php echo $product['actual_price']; ?></del> (<?php echo round((1 - $product['discounted_price'] / $product['actual_price']) * 100); ?>% off)</p>
+                                <a href="booking.php?product_id=<?php echo $product['id']; ?>" class="btn btn-primary">Book Now</a>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
         </div>
-    </nav>
+    </section>
 
-    <div class="container py-5">
-        <h2 class="text-center">बुकिंग करें</h2>
-        <form id="bookingForm">
-            <div class="mb-3">
-                <label for="name" class="form-label">नाम</label>
-                <input type="text" class="form-control" id="name" required>
-            </div>
-            <div class="mb-3">
-                <label for="mobile" class="form-label">मोबाइल नंबर</label>
-                <input type="tel" class="form-control" id="mobile" required>
-            </div>
-            <div class="mb-3">
-                <label for="product" class="form-label">पसंद किए गए कपड़े</label>
-                <input type="text" class="form-control" id="product" required>
-            </div>
-            <div class="mb-3">
-                <label for="size" class="form-label">साइज / रंग</label>
-                <input type="text" class="form-control" id="size" required>
-            </div>
-            <button type="submit" class="btn btn-primary">बुकिंग सबमिट करें</button>
-            <a href="https://wa.me/918734979971 " class="btn btn-success ms-2">WhatsApp से बुक करें</a>
-        </form>
-    </div>
-
-    <script>
-        document.getElementById('bookingForm').addEventListener('submit', function(e) {
-            e.preventDefault();
-            alert('बुकिंग सबमिट हो गई! हम जल्दी संपर्क करेंगे।');
-            // डेटा को लोकल स्टोरेज में सेव करें या सर्वर पर भेजें
-        });
-    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/script.js"></script>
 </body>
 </html>
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>हमारे बारे में - भवानी कलेक्शन</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-    <!-- नेविगेशन -->
-    <nav class="navbar navbar-expand-lg navbar-light bg-light">
-        <div class="container">
-            <a class="navbar-brand" href="index.html">भवानी कलेक्शन</a>
+<!-- Similar structure to home.php, but with full product grid -->
+<section class="products py-5">
+    <div class="container">
+        <h1>Our Collections</h1>
+        <div class="row">
+            <?php foreach ($products as $product): ?>
+                <div class="col-md-4">
+                    <div class="card">
+                        <img src="<?php echo $product['image']; ?>" class="card-img-top" alt="<?php echo $product['name']; ?>" loading="lazy">
+                        <div class="card-body">
+                            <h5><?php echo $product['name']; ?></h5>
+                            <p>₹<?php echo $product['discounted_price']; ?> <del>₹<?php echo $product['actual_price']; ?></del> (<?php echo round((1 - $product['discounted_price'] / $product['actual_price']) * 100); ?>% off)</p>
+                            <a href="booking.php?product_id=<?php echo $product['id']; ?>" class="btn btn-primary">Book Now</a>
+                        </div>
+                    </div>
+                </div>
+            <?php endforeach; ?>
         </div>
-    </nav>
-
-    <div class="container py-5">
-        <h2>हमारे बारे में</h2>
-        <p>भवानी कलेक्शन एक विश्वसनीय कपड़ों की दुकान है, जहाँ हम उच्च गुणवत्ता वाले कपड़े प्रदान करते हैं। हम भरोसे और ग्राहक संतुष्टि पर फोकस करते हैं।</p>
     </div>
+</section>
+<!-- Form with pre-filled product details -->
+<form action="booking.php" method="POST">
+    <input type="hidden" name="product_id" value="<?php echo $product['id']; ?>">
+    <img src="<?php echo $product['image']; ?>" alt="Product">
+    <input type="text" name="customer_name" required>
+    <input type="tel" name="mobile" required>
+    <textarea name="address" required></textarea>
+    <textarea name="message"></textarea>
+    <button type="submit">Submit Booking</button>
+</form>
+<!-- Summary stats and links to manage products/bookings -->
+<h1>Admin Dashboard</h1>
+<p>Total Products: <?php echo count($products); ?></p>
+<p>Total Bookings: <?php echo count($bookings); ?></p>
+<a href="admin.php?action=products">Manage Products</a>
+<a href="admin.php?action=bookings">View Bookings</a>
+<!-- Form to add/edit products, table to list them -->
+<form action="admin.php?action=store_product" method="POST" enctype="multipart/form-data">
+    <input type="text" name="name" required>
+    <input type="file" name="image" required>
+    <input type="number" name="actual_price" required>
+    <input type="number" name="discounted_price" required>
+    <select name="category" required>
+        <option>Men</option><option>Women</option><option>Kids</option><option>New Arrivals</option>
+    </select>
+    <button type="submit">Add Product</button>
+</form>
+<table>
+    <tr><th>Name</th><th>Actions</th></tr>
+    <?php foreach ($products as $p): ?>
+        <tr><td><?php echo $p['name']; ?></td><td><a href="admin.php?action=edit_product&id=<?php echo $p['id']; ?>">Edit</a> | <a href="admin.php?action=delete_product&id=<?php echo $p['id']; ?>">Delete</a></td></tr>
+    <?php endforeach; ?>
+</table>
+<?php
+require_once 'controllers/ProductController.php';
+$controller = new ProductController();
+$products = $controller->index();
+include 'views/home.php';
+?>
+<?php
+require_once 'controllers/ProductController.php';
+$controller = new ProductController();
+$products = $controller->index();
+include 'views/products.php';
+?>
+<?php
+require_once 'controllers/ProductController.php';
+require_once 'controllers/BookingController.php';
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>संपर्क - भवानी कलेक्शन</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-    <!-- नेविगेशन -->
-    <nav class="navbar navbar-expand-lg navbar-light bg-light">
-        <div class="container">
-            <a class="navbar-brand" href="index.html">भवानी कलेक्शन</a>
-        </div>
-    </nav>
-
-    <div class="container py-5">
-        <h2>संपर्क करें</h2>
-        <p>मोबाइल: 8734979971</p>
-        <a href="https://wa.me/919876543210" class="btn btn-success">WhatsApp चैट</a>
-        <p>पता: [महाराष्ट्र कतराज पुणे गुर्जर वादी रोड स्वप्न का गाना का निंबार्क बस्ती भवानी कलेक्शन भवानी ज्वेलर्स]</p>
-        <iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d..."></iframe> <!-- Google Map एम्बेड करें -->
-    </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>एडमिन - भवानी कलेक्शन</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-    <div class="container py-5">
-        <h2>प्रोडक्ट मैनेज करें</h2>
-        <form>
-            <div class="mb-3">
-                <label for="photo" class="form-label">फोटो अपलोड</label>
-                <input type="file" class="form-control" id="photo">
-            </div>
-            <div class="mb-3">
-                <label for="details" class="form-label">विवरण अपडेट</label>
-                <textarea class="form-control" id="details"></textarea>
-            </div>
-            <button type="submit" class="btn btn-primary">सेव करें</button>
-        </form>
-    </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
-body {
-    font-family: 'Arial', sans-serif;
-    background-color: #f8f9fa;
-}
-
-.hero {
-    background: url('https://via.placeholder.com/1920x600?text=Banner') no-repeat center center;
-    background-size: cover;
-    color: white;
-    height: 60vh;
-    display: flex;
-    align-items: center;
-}
-
-.tagline {
-    font-size: 1.5rem;
-    margin-bottom: 20px;
-}
-
-.whatsapp-float {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    z-index: 1000;
-}
-
-.card {
-    margin-bottom: 20px;
-}
+$productController = new
